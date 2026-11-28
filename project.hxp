@@ -43,12 +43,12 @@ class Project extends HXProject
   /**
    * The game's name. Used as the default window title.
    */
-  static final TITLE:String = "Friday Night Funkin'";
+  static final TITLE:String = "Funkin Debug";
 
   /**
    * The game's name on mobile. Used as the title for the game on the home screen.
    */
-  static final TITLE_MOBILE:String = "FNF";
+  static final TITLE_MOBILE:String = "Funkin Debug";
 
   /**
    * A package name used for identifying the app on various app stores.
@@ -59,7 +59,7 @@ class Project extends HXProject
    * The name of the generated executable file.
    * For example, `"Funkin"` will create a file called `Funkin.exe`.
    */
-  static final EXECUTABLE_NAME:String = "Funkin";
+  static final EXECUTABLE_NAME:String = "FunkinDebug";
 
   /**
    * The relative location of the source code.
@@ -1571,7 +1571,7 @@ class Project extends HXProject
     if (isAndroid())
     {
       // Adaptive icons
-      adaptiveIcon = new AdaptiveIcon('art/icons/android/', true);
+      adaptiveIcon = new AdaptiveIcon('branding/android/', true);
     }
     else if (isIOS())
     {
