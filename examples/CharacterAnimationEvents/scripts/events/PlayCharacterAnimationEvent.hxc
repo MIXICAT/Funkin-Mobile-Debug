@@ -28,7 +28,7 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
     var states:Dynamic = Reflect.field(PlayState.instance, STATE_FIELD);
     if (states == null)
     {
-      states = new Map<String, Dynamic>();
+      states = new Map();
       Reflect.setField(PlayState.instance, STATE_FIELD, states);
     }
     return cast states;
