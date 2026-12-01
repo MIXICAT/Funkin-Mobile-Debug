@@ -16,23 +16,36 @@ import funkin.modding.events.ScriptEvent.UpdateScriptEvent;
  */
 class PlayCharacterAnimationEvent extends ScriptedSongEvent
 {
-  static var states:Map<String, Dynamic> = new Map();
+  static var playerState:Dynamic = null;
+  static var opponentState:Dynamic = null;
 
   public function new()
   {
     super("PlayCharacterAnimation");
   }
 
-  static function getStates():Map<String, Dynamic>
-  {
-    return states;
-  }
-
   public static function stopTarget(target:String):Void
   {
     if (PlayState.instance == null || PlayState.instance.currentStage == null) return;
     if (target != "player" && target != "opponent") target = "player";
-    finishSlot(PlayState.instance.currentStage, getStates(), target);
+    finishSlot(PlayState.instance.currentStage, target);
+  }
+
+  static function getState(target:String):Dynamic
+  {
+    return target == "opponent" ? opponentState : playerState;
+  }
+
+  static function setState(target:String, state:Dynamic):Void
+  {
+    if (target == "opponent") opponentState = state;
+    else playerState = state;
+  }
+
+  static function clearState(target:String):Void
+  {
+    if (target == "opponent") opponentState = null;
+    else playerState = null;
   }
 
   static function getSlotCharacter(stage:Dynamic, target:String):BaseCharacter
@@ -64,9 +77,9 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
     }
   }
 
-  static function finishSlot(stage:Dynamic, states:Map<String, Dynamic>, target:String):Void
+  static function finishSlot(stage:Dynamic, target:String):Void
   {
-    var state:Dynamic = states.get(target);
+    var state:Dynamic = getState(target);
     if (state == null) return;
 
     restoreAnimationSettings(state);
@@ -87,16 +100,15 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
       }
     }
 
-    states.remove(target);
+    clearState(target);
   }
 
   static function finishAll():Void
   {
     if (PlayState.instance == null || PlayState.instance.currentStage == null) return;
 
-    var states:Map<String, Dynamic> = getStates();
-    finishSlot(PlayState.instance.currentStage, states, "player");
-    finishSlot(PlayState.instance.currentStage, states, "opponent");
+    finishSlot(PlayState.instance.currentStage, "player");
+    finishSlot(PlayState.instance.currentStage, "opponent");
   }
 
   public override function handleEvent(data:SongEventData):Void
@@ -117,8 +129,7 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
     if (target != "player" && target != "opponent") target = "player";
     if (duration < 0) duration = 0;
 
-    var states:Map<String, Dynamic> = getStates();
-    var previousState:Dynamic = states.get(target);
+    var previousState:Dynamic = getState(target);
     var current:BaseCharacter = getSlotCharacter(stage, target);
     if (current == null) return;
 
@@ -127,7 +138,7 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
     if (previousState != null && current != previousState.activeCharacter)
     {
       restoreAnimationSettings(previousState);
-      states.remove(target);
+      clearState(target);
       previousState = null;
     }
 
@@ -191,14 +202,14 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
         destroyRemovedCharacter(failed, original);
         stage.addCharacter(original, original.characterType);
       }
-      states.remove(target);
+      clearState(target);
       return;
     }
 
     var previousLooped:Bool = animationObject.looped;
     animationObject.looped = looped;
 
-    states.set(target, {
+    setState(target, {
       originalCharacter: original,
       activeCharacter: active,
       swapped: active != original,
@@ -218,18 +229,16 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
     if (PlayState.instance == null || PlayState.instance.currentStage == null) return;
 
     var stage:Dynamic = PlayState.instance.currentStage;
-    var states:Map<String, Dynamic> = getStates();
-
     for (target in ["player", "opponent"])
     {
-      var state:Dynamic = states.get(target);
+      var state:Dynamic = getState(target);
       if (state == null) continue;
 
       var current:BaseCharacter = getSlotCharacter(stage, target);
       if (current != state.activeCharacter)
       {
         restoreAnimationSettings(state);
-        states.remove(target);
+        clearState(target);
         continue;
       }
 
@@ -248,7 +257,7 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
         ? state.elapsed >= state.duration
         : (!state.looped && animationFinished);
 
-      if (shouldFinish) finishSlot(stage, states, target);
+      if (shouldFinish) finishSlot(stage, target);
     }
   }
 
