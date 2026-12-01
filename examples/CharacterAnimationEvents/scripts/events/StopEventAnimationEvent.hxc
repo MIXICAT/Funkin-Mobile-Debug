@@ -12,8 +12,6 @@ import funkin.play.PlayState;
  */
 class StopEventAnimationEvent extends ScriptedSongEvent
 {
-  static var STATE_FIELD:String = "__mixCharacterAnimationEventStates";
-
   public function new()
   {
     super("StopEventAnimation");
@@ -52,32 +50,8 @@ class StopEventAnimationEvent extends ScriptedSongEvent
     var target:String = data.getString("target") ?? "player";
     if (target != "player" && target != "opponent") target = "player";
 
-    var states:Map<String, Dynamic> = cast Reflect.field(PlayState.instance, STATE_FIELD);
-    if (states == null) return;
+    PlayCharacterAnimationEvent.stopTarget(target);
 
-    var state:Dynamic = states.get(target);
-    if (state == null) return;
-
-    var stage:Dynamic = PlayState.instance.currentStage;
-    restoreAnimationSettings(state);
-
-    var current:BaseCharacter = getSlotCharacter(stage, target);
-    if (current == state.activeCharacter)
-    {
-      if (state.swapped && state.originalCharacter != null)
-      {
-        var removed:BaseCharacter = popSlotCharacter(stage, target);
-        destroyRemovedCharacter(removed, state.originalCharacter);
-        stage.addCharacter(state.originalCharacter, state.originalCharacter.characterType);
-      }
-      else if (current != null)
-      {
-        current.canPlayOtherAnims = true;
-        current.dance(true);
-      }
-    }
-
-    states.remove(target);
   }
 
   override public function getTitle():String
