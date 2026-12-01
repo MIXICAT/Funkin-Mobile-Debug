@@ -1,0 +1,326 @@
+import funkin.play.event.ScriptedSongEvent;
+import funkin.data.song.SongData.SongEventData;
+import funkin.data.event.SongEventSchema;
+import funkin.data.character.CharacterData.CharacterDataParser;
+import funkin.play.character.BaseCharacter;
+import funkin.play.PlayState;
+import funkin.modding.events.ScriptEvent;
+import funkin.modding.events.ScriptEvent.UpdateScriptEvent;
+
+/**
+ * Temporarily swaps a Player or Opponent slot to a chosen character and plays
+ * one of that character's animations.
+ *
+ * Runtime state is stored on PlayState so StopEventAnimationEvent can access it
+ * without requiring a shared helper script.
+ */
+class PlayCharacterAnimationEvent extends ScriptedSongEvent
+{
+  static var STATE_FIELD:String = "__mixCharacterAnimationEventStates";
+
+  public function new()
+  {
+    super("PlayCharacterAnimation");
+  }
+
+  static function getStates():Map<String, Dynamic>
+  {
+    var states:Dynamic = Reflect.field(PlayState.instance, STATE_FIELD);
+    if (states == null)
+    {
+      states = new Map<String, Dynamic>();
+      Reflect.setField(PlayState.instance, STATE_FIELD, states);
+    }
+    return cast states;
+  }
+
+  static function getSlotCharacter(stage:Dynamic, target:String):BaseCharacter
+  {
+    return target == "opponent" ? stage.getDad() : stage.getBoyfriend();
+  }
+
+  static function popSlotCharacter(stage:Dynamic, target:String):BaseCharacter
+  {
+    return target == "opponent" ? stage.getDad(true) : stage.getBoyfriend(true);
+  }
+
+  static function restoreAnimationSettings(state:Dynamic):Void
+  {
+    if (state == null) return;
+    var anim:Dynamic = state.animationObject;
+    if (anim != null)
+    {
+      anim.looped = state.previousLooped;
+    }
+  }
+
+  static function destroyRemovedCharacter(character:BaseCharacter, original:BaseCharacter):Void
+  {
+    if (character != null && character != original)
+    {
+      character.kill();
+      character.destroy();
+    }
+  }
+
+  static function finishSlot(stage:Dynamic, states:Map<String, Dynamic>, target:String):Void
+  {
+    var state:Dynamic = states.get(target);
+    if (state == null) return;
+
+    restoreAnimationSettings(state);
+
+    var current:BaseCharacter = getSlotCharacter(stage, target);
+    if (current == state.activeCharacter)
+    {
+      if (state.swapped && state.originalCharacter != null)
+      {
+        var removed:BaseCharacter = popSlotCharacter(stage, target);
+        destroyRemovedCharacter(removed, state.originalCharacter);
+        stage.addCharacter(state.originalCharacter, state.originalCharacter.characterType);
+      }
+      else if (current != null)
+      {
+        current.canPlayOtherAnims = true;
+        current.dance(true);
+      }
+    }
+
+    states.remove(target);
+  }
+
+  static function finishAll():Void
+  {
+    if (PlayState.instance == null || PlayState.instance.currentStage == null) return;
+
+    var states:Map<String, Dynamic> = getStates();
+    finishSlot(PlayState.instance.currentStage, states, "player");
+    finishSlot(PlayState.instance.currentStage, states, "opponent");
+  }
+
+  override public function handleEvent(data:SongEventData):Void
+  {
+    if (PlayState.instance == null || PlayState.instance.currentStage == null) return;
+
+    var stage:Dynamic = PlayState.instance.currentStage;
+    var characterId:String = data.getString("character") ?? "";
+    var target:String = data.getString("target") ?? "player";
+    var animationName:String = data.getString("animation") ?? "";
+    var duration:Float = data.getFloat("duration") ?? 0.0;
+    var holdLastFrame:Bool = data.getBool("holdLastFrame") ?? false;
+    var looped:Bool = data.getBool("looped") ?? false;
+    var forceRestart:Bool = data.getBool("forceRestart") ?? true;
+    var ignoreOtherAnimations:Bool = data.getBool("ignoreOtherAnimations") ?? false;
+
+    if (characterId == "" || animationName == "") return;
+    if (target != "player" && target != "opponent") target = "player";
+    if (duration < 0) duration = 0;
+
+    var states:Map<String, Dynamic> = getStates();
+    var previousState:Dynamic = states.get(target);
+    var current:BaseCharacter = getSlotCharacter(stage, target);
+    if (current == null) return;
+
+    // If another system changed this slot, stop managing the old state rather
+    // than unexpectedly overwriting that system's character.
+    if (previousState != null && current != previousState.activeCharacter)
+    {
+      restoreAnimationSettings(previousState);
+      states.remove(target);
+      previousState = null;
+    }
+
+    var original:BaseCharacter = previousState == null ? current : previousState.originalCharacter;
+    if (original == null) original = current;
+
+    // Resolve and validate the requested character before changing the slot.
+    var requested:BaseCharacter = null;
+    var newlyCreated:Bool = false;
+
+    if (characterId == current.characterId)
+    {
+      requested = current;
+    }
+    else if (characterId == original.characterId)
+    {
+      requested = original;
+    }
+    else
+    {
+      requested = CharacterDataParser.fetchCharacter(characterId);
+      newlyCreated = requested != null;
+    }
+
+    if (requested == null)
+    {
+      trace('PlayCharacterAnimation: character not found: ' + characterId);
+      return;
+    }
+
+    if (!requested.hasAnimation(animationName))
+    {
+      trace('PlayCharacterAnimation: animation "' + animationName + '" not found on ' + characterId);
+      if (newlyCreated) requested.destroy();
+      return;
+    }
+
+    // Stop the previous event animation without losing the original character
+    // saved at the start of the event sequence.
+    restoreAnimationSettings(previousState);
+
+    var active:BaseCharacter = current;
+    if (requested != current)
+    {
+      var removed:BaseCharacter = popSlotCharacter(stage, target);
+      destroyRemovedCharacter(removed, original);
+      stage.addCharacter(requested, original.characterType);
+      active = requested;
+    }
+
+    active.canPlayOtherAnims = true;
+    active.playAnimation(animationName, forceRestart, ignoreOtherAnimations);
+
+    var animationObject:Dynamic = active.animation.curAnim;
+    if (animationObject == null)
+    {
+      // The animation could not be started. Roll back a temporary swap.
+      if (active != original)
+      {
+        var failed:BaseCharacter = popSlotCharacter(stage, target);
+        destroyRemovedCharacter(failed, original);
+        stage.addCharacter(original, original.characterType);
+      }
+      states.remove(target);
+      return;
+    }
+
+    var previousLooped:Bool = animationObject.looped;
+    animationObject.looped = looped;
+
+    states.set(target, {
+      originalCharacter: original,
+      activeCharacter: active,
+      swapped: active != original,
+      elapsed: 0.0,
+      duration: duration,
+      animationName: animationName,
+      animationObject: animationObject,
+      previousLooped: previousLooped,
+      looped: looped,
+      holdLastFrame: holdLastFrame,
+      holdingLastFrame: false
+    });
+  }
+
+  override public function onUpdate(event:UpdateScriptEvent):Void
+  {
+    if (PlayState.instance == null || PlayState.instance.currentStage == null) return;
+
+    var stage:Dynamic = PlayState.instance.currentStage;
+    var states:Map<String, Dynamic> = getStates();
+
+    for (target in ["player", "opponent"])
+    {
+      var state:Dynamic = states.get(target);
+      if (state == null) continue;
+
+      var current:BaseCharacter = getSlotCharacter(stage, target);
+      if (current != state.activeCharacter)
+      {
+        restoreAnimationSettings(state);
+        states.remove(target);
+        continue;
+      }
+
+      state.elapsed += event.elapsed;
+
+      var animationObject:Dynamic = state.animationObject;
+      if (state.duration > 0 && !state.looped && state.holdLastFrame
+        && !state.holdingLastFrame && animationObject != null && animationObject.finished)
+      {
+        animationObject.pause();
+        state.holdingLastFrame = true;
+      }
+
+      var animationFinished:Bool = animationObject != null && animationObject.finished;
+      var shouldFinish:Bool = state.duration > 0
+        ? state.elapsed >= state.duration
+        : (!state.looped && animationFinished);
+
+      if (shouldFinish) finishSlot(stage, states, target);
+    }
+  }
+
+  override public function onSongEnd(event:ScriptEvent):Void
+  {
+    finishAll();
+  }
+
+  override public function onDestroy(event:ScriptEvent):Void
+  {
+    finishAll();
+  }
+
+  override public function getTitle():String
+  {
+    return "Play Character Animation";
+  }
+
+  override public function getEventSchema():SongEventSchema
+  {
+    return new SongEventSchema([
+      {
+        name: "character",
+        title: "Character Name",
+        type: "string",
+        defaultValue: "bf"
+      },
+      {
+        name: "target",
+        title: "Target",
+        type: "enum",
+        keys: ["Player" => "player", "Opponent" => "opponent"],
+        defaultValue: "player"
+      },
+      {
+        name: "animation",
+        title: "Animation Name",
+        type: "string",
+        defaultValue: "idle"
+      },
+      {
+        name: "duration",
+        title: "Duration",
+        type: "float",
+        min: 0,
+        step: 0.1,
+        units: "seconds",
+        defaultValue: 0.0
+      },
+      {
+        name: "holdLastFrame",
+        title: "Hold Last Frame",
+        type: "bool",
+        defaultValue: false
+      },
+      {
+        name: "looped",
+        title: "Looped",
+        type: "bool",
+        defaultValue: false
+      },
+      {
+        name: "forceRestart",
+        title: "Force Restart",
+        type: "bool",
+        defaultValue: true
+      },
+      {
+        name: "ignoreOtherAnimations",
+        title: "Ignore Other Animations",
+        type: "bool",
+        defaultValue: false
+      }
+    ]);
+  }
+}
