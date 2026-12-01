@@ -16,7 +16,7 @@ import funkin.modding.events.ScriptEvent.UpdateScriptEvent;
  */
 class PlayCharacterAnimationEvent extends ScriptedSongEvent
 {
-  static var STATE_FIELD:String = "__mixCharacterAnimationEventStates";
+  static var states:Map<String, Dynamic> = new Map();
 
   public function new()
   {
@@ -25,13 +25,14 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
 
   static function getStates():Map<String, Dynamic>
   {
-    var states:Dynamic = Reflect.field(PlayState.instance, STATE_FIELD);
-    if (states == null)
-    {
-      states = new Map();
-      Reflect.setField(PlayState.instance, STATE_FIELD, states);
-    }
-    return cast states;
+    return states;
+  }
+
+  public static function stopTarget(target:String):Void
+  {
+    if (PlayState.instance == null || PlayState.instance.currentStage == null) return;
+    if (target != "player" && target != "opponent") target = "player";
+    finishSlot(PlayState.instance.currentStage, getStates(), target);
   }
 
   static function getSlotCharacter(stage:Dynamic, target:String):BaseCharacter
