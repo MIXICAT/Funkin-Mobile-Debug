@@ -98,7 +98,7 @@ class PlayCharacterAnimationEvent extends ScriptedSongEvent
     finishSlot(PlayState.instance.currentStage, states, "opponent");
   }
 
-  override public function handleEvent(data:SongEventData):Void
+  public override function handleEvent(data:SongEventData):Void
   {
     if (PlayState.instance == null || PlayState.instance.currentStage == null) return;
 
