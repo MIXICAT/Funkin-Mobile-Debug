@@ -1,0 +1,100 @@
+import funkin.play.event.ScriptedSongEvent;
+import funkin.data.song.SongData.SongEventData;
+import funkin.data.event.SongEventSchema;
+import funkin.play.character.BaseCharacter;
+import funkin.play.PlayState;
+
+/**
+ * Stops the active PlayCharacterAnimation event on the selected slot.
+ * If that event temporarily swapped the character, the original character
+ * is restored. If the requested character was already in the slot, it is
+ * returned to its normal idle/dance behavior.
+ */
+class StopEventAnimationEvent extends ScriptedSongEvent
+{
+  static var STATE_FIELD:String = "__mixCharacterAnimationEventStates";
+
+  public function new()
+  {
+    super("StopEventAnimation");
+  }
+
+  static function getSlotCharacter(stage:Dynamic, target:String):BaseCharacter
+  {
+    return target == "opponent" ? stage.getDad() : stage.getBoyfriend();
+  }
+
+  static function popSlotCharacter(stage:Dynamic, target:String):BaseCharacter
+  {
+    return target == "opponent" ? stage.getDad(true) : stage.getBoyfriend(true);
+  }
+
+  static function restoreAnimationSettings(state:Dynamic):Void
+  {
+    if (state == null) return;
+    var anim:Dynamic = state.animationObject;
+    if (anim != null) anim.looped = state.previousLooped;
+  }
+
+  static function destroyRemovedCharacter(character:BaseCharacter, original:BaseCharacter):Void
+  {
+    if (character != null && character != original)
+    {
+      character.kill();
+      character.destroy();
+    }
+  }
+
+  override public function handleEvent(data:SongEventData):Void
+  {
+    if (PlayState.instance == null || PlayState.instance.currentStage == null) return;
+
+    var target:String = data.getString("target") ?? "player";
+    if (target != "player" && target != "opponent") target = "player";
+
+    var states:Map<String, Dynamic> = cast Reflect.field(PlayState.instance, STATE_FIELD);
+    if (states == null) return;
+
+    var state:Dynamic = states.get(target);
+    if (state == null) return;
+
+    var stage:Dynamic = PlayState.instance.currentStage;
+    restoreAnimationSettings(state);
+
+    var current:BaseCharacter = getSlotCharacter(stage, target);
+    if (current == state.activeCharacter)
+    {
+      if (state.swapped && state.originalCharacter != null)
+      {
+        var removed:BaseCharacter = popSlotCharacter(stage, target);
+        destroyRemovedCharacter(removed, state.originalCharacter);
+        stage.addCharacter(state.originalCharacter, state.originalCharacter.characterType);
+      }
+      else if (current != null)
+      {
+        current.canPlayOtherAnims = true;
+        current.dance(true);
+      }
+    }
+
+    states.remove(target);
+  }
+
+  override public function getTitle():String
+  {
+    return "Stop Event Animation";
+  }
+
+  override public function getEventSchema():SongEventSchema
+  {
+    return new SongEventSchema([
+      {
+        name: "target",
+        title: "Target",
+        type: "enum",
+        keys: ["Player" => "player", "Opponent" => "opponent"],
+        defaultValue: "player"
+      }
+    ]);
+  }
+}
